@@ -21,6 +21,9 @@ SC.lbf #0x0,stride1
 Whether vector instructions also run without `vux` is untested. What the stride values mean is not known; set them
 exactly as shown.
 
+If a routine spills or restores wide vector registers on the stack via `[sp]`, make sure `sp` points into local data
+memory (`0x00000-0x7FFFF`, e.g. `0x7EFFC`) rather than external memory [device].
+
 ## 2. Register model
 
 * **Two vector units.** Each holds 8 × 32-bit elements of every register, so a full register is 64 bytes, with unit 0

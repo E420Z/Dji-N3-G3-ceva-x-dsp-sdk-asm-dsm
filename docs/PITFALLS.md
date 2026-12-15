@@ -78,6 +78,9 @@ Also measured:
   `M0.cmp{eq} aN,#imm,prX` and the `{..,concat}` vector stores. In the pack layout, the next instruction then joins
   their packet without warning. If both use the same unit, the result is undefined. Follow such forms with a `nop`,
   or use the line layout.
+* Multi-instruction `0x3Dxx` VLIW packet headers encode 32-byte fetch-line boundary crossings in bits 7..6 (for example,
+  `0x3D08` for `pc % 32 <= 24` vs `0x3D48` at `28..30` on 2-cell bodies, and `0x3D0A` for `pc % 32 <= 16`, `0x3D8A` at
+  `18`, `0x3D4A` at `20..30` on 5-cell bodies). Aligning such packet blocks to a 32-byte boundary avoids crossings.
 
 ## 7. Power and I/O
 
