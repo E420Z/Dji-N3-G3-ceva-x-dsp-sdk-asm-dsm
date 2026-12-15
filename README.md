@@ -1,6 +1,7 @@
 # N3 DSP SDK: assembler, disassembler and notes for the DSP in DJI Goggles N3
 
-An unofficial, community toolkit for the CEVA-X family DSP core inside the S2 radio chip of the DJI Goggles N3.
+An unofficial, community toolkit for the CEVA-X family DSP core inside the S2 radio chip of the DJI Goggles N3
+(the same core, memory map, and CPM DMA interface are also present and verified on DJI Goggles 3).
 It contains:
 
 * **`cevasm.py`**, an assembler: source text to a program image (raw binary, hex, or a listing).
