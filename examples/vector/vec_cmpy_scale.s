@@ -1,0 +1,58 @@
+// vec_cmpy_scale.s - How vps0 sets VA.vmpyxp's result shift: vps0 0 -> >>16, 4 -> >>13, 12 -> >>7, 15 -> >>4 (floor, wrapping).
+// input:  0x63100 = 0x01000300,0x0300FE00,0x00000400,0x04000000,0xFDD00150,0x012007F0,0xFF20FCB0,0x066000A0,0x05000200,0xFC000100,0x00000400,0x00000400,0x0120FCF0,0xFF500040,0xFC1002D0,0x0090FE60
+// expect: 0x64000 = 0xFFF3000B,0xFFFBFFF2,0x00000010,0x00100000,0x0005FFF9,0x00050001,0xFFF0FFFA,0xFFF50002,0xFFF3000B,0xFFFBFFF2,0x00000010,0x00100000,0x0005FFF9,0x00050001,0xFFF0FFFA,0xFFF50002,0xFF980058,0xFFD8FF90,0x00000080,0x00800000,0x0029FFCC,0x002D0009,0xFF83FFD1,0xFFAA0014,0xFF980058,0xFFD8FF90,0x00000080,0x00800000,0x0029FFCC,0x002D0009,0xFF83FFD1,0xFFAA0014,0xE6001600,0xF600E400,0x00002000,0x20000000,0x0A72F30A,0x0B7A026C,0xE0FEF442,0xEA940524,0xE6001600,0xF600E400,0x00002000,0x20000000,0x0A72F30A,0x0B7A026C,0xE0FEF442,0xEA940524,0x3000B000,0xB0002000,0x00000000,0x00000000,0x53909850,0x5BD01360,0x07F0A210,0x54A02920,0x3000B000,0xB0002000,0x00000000,0x00000000,0x53909850,0x5BD01360,0x07F0A210,0x54A02920
+S.mov #0x1B,modg
+SC.lbf #0x1,vux
+nop
+VB.vlbf #0x0F,vsatmod
+VB.vlbf #0x0,vrndx
+VB.vlbf #0x0,vrndv
+VB.vlbf #0x3,vmsn0   // as in vec_mpy: signed
+SC.mov #0x63100,r0                   // x
+SC.mov #0x63120,r1                   // y
+nop
+nop
+LS0.vlddw{8dw} (r0),vi1[0]
+LS0.vlddw{8dw} (r1),vi2[0]
+nop
+nop
+VB.vlbf #0x0,vps0
+SC.mov #0x64000,r5
+nop
+nop
+VA.vmpyxp{8op,conj} vi1[0],vi2[0],vi4[0]
+nop
+nop
+LS0.vstdw{8dw} vi4[0],(r5)   // 64 bytes
+nop
+nop
+VB.vlbf #0x4,vps0
+SC.mov #0x64040,r5
+nop
+nop
+VA.vmpyxp{8op,conj} vi1[0],vi2[0],vi4[0]
+nop
+nop
+LS0.vstdw{8dw} vi4[0],(r5)   // 64 bytes
+nop
+nop
+VB.vlbf #0x0C,vps0
+SC.mov #0x64080,r5
+nop
+nop
+VA.vmpyxp{8op,conj} vi1[0],vi2[0],vi4[0]
+nop
+nop
+LS0.vstdw{8dw} vi4[0],(r5)   // 64 bytes
+nop
+nop
+VB.vlbf #0x0F,vps0
+SC.mov #0x640C0,r5
+nop
+nop
+VA.vmpyxp{8op,conj} vi1[0],vi2[0],vi4[0]
+nop
+nop
+LS0.vstdw{8dw} vi4[0],(r5)   // 64 bytes
+nop
+nop

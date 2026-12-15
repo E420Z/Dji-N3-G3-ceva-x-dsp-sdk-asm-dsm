@@ -1,0 +1,209 @@
+// vec_latency2.s - Vector latencies, follow-up: what a read too early returns.
+// layout: pack
+// input:  0x64800 = 0x0BAD1111,0x0BAD1111,0x0BAD1111,0x0BAD1111,0x0BAD1111,0x0BAD1111,0x0BAD1111,0x0BAD1111,0x0BAD1111,0x0BAD1111,0x0BAD1111,0x0BAD1111,0x0BAD1111,0x0BAD1111,0x0BAD1111,0x0BAD1111
+// expect: 0x64000 = 0x0BAD0001,0x0BAD0001,0x0BAD0001,0x0BAD0001,0x0BAD0001,0x0BAD0001,0x0BAD0001,0x0BAD0001,0x0BAD0001,0x0BAD0001,0x0BAD0001,0x0BAD0001,0x0BAD0001,0x0BAD0001,0x0BAD0001,0x0BAD0001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000001,0x00000011,0x00000011,0x00000011,0x00000011,0x00000011,0x00000011,0x00000011,0x00000011,0x00000011,0x00000011,0x00000011,0x00000011,0x00000011,0x00000011,0x00000011,0x00000011,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x11112223,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x12340000,0x0BAD0000,0x0BAD0000,0x0BAD0000,0x0BAD0000,0x0BAD0000,0x0BAD0000,0x0BAD0000,0x0BAD0000,0x0BAD0000,0x0BAD0000,0x0BAD0000,0x0BAD0000,0x0BAD0000,0x0BAD0000,0x0BAD0000,0x0BAD0000,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678,0x00005678
+S.mov #0x1B,modg
+SC.lbf #0x1,vux
+nop
+VB.vlbf #0x0F,vsatmod
+VB.vlbf #0x0,vrndx
+VB.vlbf #0x0,vrndv
+SC.lbf #0x0C,stride0                 // 64-byte vector loads: unit 1 gets the next 32 bytes (vec_ld_stride)
+SC.lbf #0x0,stride1
+SC.mov #0x40,s0
+SC.mov #0x64000,r5
+SC.mov #0x64800,r6
+S.mov #0x11110000,a0
+nop
+nop
+nop
+nop
+VB.vmova{1op} a0,vc0
+nop
+nop
+nop
+VB.vfill{8op,dw} vc0,vi1[0]
+nop
+nop
+nop
+nop
+S.mov #0x2222,a0
+nop
+nop
+nop
+nop
+VB.vmova{1op} a0,vc0
+nop
+nop
+nop
+VB.vfill{8op,dw} vc0,vi2[0]
+nop
+nop
+nop
+nop
+S.mov #0x12340000,a0
+nop
+nop
+nop
+nop
+VB.vmova{1op} a0,vc0
+nop
+nop
+nop
+VB.vfill{8op,dw} vc0,vi9[0]
+nop
+nop
+nop
+nop
+S.mov #0x1,a0
+nop
+nop
+nop
+nop
+VB.vmova{1op} a0,vc0
+nop
+nop
+nop
+VB.vfill{8op,dw} vc0,vi3[0]
+nop
+nop
+nop
+nop
+VB.vmovi #0x4,vc2
+// ---- T1
+S.mov #0x0BAD0000,a0
+nop
+nop
+nop
+nop
+VB.vmova{1op} a0,vc0
+nop
+nop
+nop
+VB.vfill{8op,dw} vc0,vi4[0]
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+nop
+VB.vadd32{8op} vi4[0],vi3[0],vi5[0]   // before
+nop
+nop
+nop
+VB.vadd32{8op} vi1[0],vi2[0],vi4[0]   // write vi4
+VB.vadd32{8op} vi4[0],vi3[0],vi6[0]   // +1
+VB.vadd32{8op} vi4[0],vi3[0],vi7[0]   // +2
+VB.vadd32{8op} vi4[0],vi3[0],vi8[0]   // +3
+nop
+nop
+nop
+nop
+LS0.vstdw{8dw} vi5[0],(r5)+s0
+nop
+LS0.vstdw{8dw} vi6[0],(r5)+s0
+nop
+LS0.vstdw{8dw} vi7[0],(r5)+s0
+nop
+LS0.vstdw{8dw} vi8[0],(r5)+s0
+nop
+// ---- T2
+S.mov #0x0BAD0000,a0
+nop
+nop
+nop
+nop
+VB.vmova{1op} a0,vc0
+nop
+nop
+nop
+VB.vfill{8op,dw} vc0,vi4[0]
+nop
+nop
+nop
+nop
+VB.vshift{8op,lg} vi3[0],vc2,vi4[0]   // write vi4 = 0x10
+nop
+VB.vadd32{8op} vi4[0],vi3[0],vi5[0]   // +2
+VB.vadd32{8op} vi4[0],vi3[0],vi6[0]   // +3
+nop
+nop
+nop
+nop
+LS0.vstdw{8dw} vi5[0],(r5)+s0
+nop
+LS0.vstdw{8dw} vi6[0],(r5)+s0
+nop
+// ---- T3
+S.mov #0x0BAD0000,a0
+nop
+nop
+nop
+nop
+VB.vmova{1op} a0,vc0
+nop
+nop
+nop
+VB.vfill{8op,dw} vc0,vi4[0]
+nop
+nop
+nop
+nop
+VB.vxor{8op} vi1[0],vi2[0],vi4[0]   // write vi4 = 0x11112222
+nop
+VB.vadd32{8op} vi4[0],vi3[0],vi5[0]   // +2
+VB.vadd32{8op} vi4[0],vi3[0],vi6[0]   // +3
+nop
+nop
+nop
+nop
+LS0.vstdw{8dw} vi5[0],(r5)+s0
+nop
+LS0.vstdw{8dw} vi6[0],(r5)+s0
+nop
+// ---- T4
+nop
+nop
+LS0.vstdw{8dw} vi9[0],(r6)
+LS0.vlddw{8dw} (r6),vi5[0]
+LS0.vlddw{8dw} (r6),vi6[0]
+LS0.vlddw{8dw} (r6),vi7[0]
+nop
+LS0.vlddw{8dw} (r6),vi8[0]
+nop
+nop
+nop
+nop
+LS0.vstdw{8dw} vi5[0],(r5)+s0
+nop
+LS0.vstdw{8dw} vi6[0],(r5)+s0
+nop
+LS0.vstdw{8dw} vi7[0],(r5)+s0
+nop
+LS0.vstdw{8dw} vi8[0],(r5)+s0
+nop
+// ---- T5 (vc0 = 0x0BAD0000 from T3's fill)
+S.mov #0x5678,a0
+nop
+nop
+nop
+nop
+nop
+nop
+VB.vmova{1op} a0,vc0
+VB.vfill{8op,dw} vc0,vi5[0]   // +1
+VB.vfill{8op,dw} vc0,vi6[0]   // +2
+VB.vfill{8op,dw} vc0,vi7[0]   // +3
+nop
+nop
+nop
+nop
+LS0.vstdw{8dw} vi5[0],(r5)+s0
+nop
+LS0.vstdw{8dw} vi6[0],(r5)+s0
+nop
+LS0.vstdw{8dw} vi7[0],(r5)+s0
