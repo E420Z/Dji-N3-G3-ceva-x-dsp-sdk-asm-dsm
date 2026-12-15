@@ -34,13 +34,37 @@ for fn in sorted(glob.glob(os.path.join(ROOT, "examples", "*.s")) + glob.glob(os
 for v in (0, 1, 0x7FF, 0x800, 0x63100, 0x89ABCDEF, 0xFFFFFFFF, 0x12345678):
     for reg in ("r0", "r7", "g3", "s0", "sp", "mod2"):
         t = "SC.mov #0x%X,%s" % (v, reg); check(codec.decode(codec.encode(t))[0] == t, t)
+        tp = "|| " + t; check(codec.decode(codec.encode(tp))[0] == tp, tp)
     for t in ("S.mov #0x%X,a5" % v, "S.mov{u} #0x%X,a15" % v):
         check(codec.decode(codec.encode(t))[0] == t, t)
+        tp = "|| " + t; check(codec.decode(codec.encode(tp))[0] == tp, tp)
+for v in (0, 1, 0x590, 0x7FF, 0x800, 0xFFF):
+    for reg in ("r1", "g4", "sp"):
+        t = "SC.mov{12} #0x%X,%s" % (v, reg); check(codec.decode(codec.encode(t))[0] == t, t)
 for addr in (0x0, 0x2C700, 0x47D4, 0x3FFFE):
-    for t in ("SQ.br{nt} 0x%X,?prs0" % addr, "SQ.br{t} 0x%X" % addr, "SQ.call{t} 0x%X" % addr):
+    for t in ("SQ.br{nt} 0x%X,?prs0" % addr, "SQ.br{t} 0x%X" % addr, "SQ.call{t} 0x%X" % addr,
+              "SQ.call{t,ds2} 0x%X" % addr, "|| SQ.call{t,ds2} 0x%X" % addr, "SQ.br{nt,ds1} 0x%X,?pr0" % addr):
         check(codec.decode(codec.encode(t))[0] == t, t)
 for d in (0, 2, 0x3FE):
     t = "SQ.brr{t} 0x%X,?prg1" % (0x100 + d); check(codec.decode(codec.encode(t, 0x100), pc=0x100)[0] == t, t)
+for pc, tgt in ((0x1000, 0x13A4), (0x1000, 0x0FEC), (0x4000002E, 0x00000200), (0x46A, 0x456)):
+    for t in ("SQ.brr{t,ext} 0x%X" % tgt, "SQ.brr{nt,ext} 0x%X,?prs0" % tgt,
+              "SQ.brr{t,ext,ds2} 0x%X,?pr0" % tgt, "SQ.callr{t,ext} 0x%X" % tgt,
+              "|| SQ.brr{t,ext} 0x%X" % tgt):
+        check(codec.decode(codec.encode(t, pc), pc=pc)[0] == t, t)
+# backward and forward PC-relative labels in assemble()
+prog_rel = cevax.assemble("top:\nnop\nSQ.brr{t,ext} top\nSQ.callr{t,ext} sub\nsub:\nSQ.ret\n", layout="pack", base=0x2000)
+dis_rel = [(a, t) for a, _, t in cevax.disassemble(cevax.image(prog_rel), base=0x2000)]
+check(dis_rel == [(0x2002, "SQ.brr{t,ext} 0x2000"), (0x2010, "SQ.callr{t,ext} 0x2018"), (0x2018, "SQ.ret")],
+      "assemble/disassemble SQ.brr{t,ext}: %s" % (dis_rel,))
+for t in ("SQ.ret", "LS0.push lr", "LS0.pop lr", "SC.mov a2,sp", "SC.mov r0,r3", "SC.mov g6,r0", "SC.mov g1,g5",
+          "S.mov a2,a0", "S.mov a15,a7", "S.cmp{eq} a1,#0x0,pr0", "S.cmp{eq} a8,#0x0,pr3"):
+    check(codec.decode(codec.encode(t))[0] == t, t)
+# cross-16-byte-line instruction disassembly (2-cell instruction straddling offset 0x0E -> 0x10)
+logical_cross = [codec.NOP] * 7 + codec.encode("SQ.mov a4,lci0") + [codec.NOP] * 7
+mem_cross = logical_cross[0:8][::-1] + logical_cross[8:16][::-1]
+dis_cross = cevax.disassemble(mem_cross, base=0x1000)
+check(dis_cross == [(0x100E, [0x9E80, 0x109F], "SQ.mov a4,lci0")], "cross-line disassemble: %s" % (dis_cross,))
 for d in (2, 0x400, 0xFFE):
     t = "SQ.bkrep lci0,0x%X" % (0x100 + d); check(codec.decode(codec.encode(t, 0x100), pc=0x100)[0] == t, t)
 for a in range(16):

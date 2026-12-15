@@ -48,10 +48,11 @@ Tags: **[device]** means the instruction ran on the hardware and the result was 
 
 | syntax | cells | effect | status |
 |---|---|---|---|
-| `SC.mov #imm32,REG` | `F80p hi16 B3B4/B3B5 X` | REG := imm32. p = imm >> 28; hi16 = (imm >> 12) & 0xFFFF; `B3B5` when imm bit 11 is set; X = (imm & 0x7FF) << 5 \| R. R: r0-r7 = 0-7, g0-g7 = 8-15, modu0-3 = 16-19, mod4 = 22, mod3 = 23, s0-s3 = 24-27, mod0 = 28, mod1 = 29, mod2 = 30, sp = 31. `SC.mov #0x63100,r0` = `F800 0063 B3B4 2000` | [device] r0-r7, g, s0 |
+| `SC.mov #imm32,REG` / `SC.mov{12} #imm12,REG` | `F80p hi16 B3B4/B3B5 X` (or 2 cells `B3B4/B3B5 X` for 12-bit imm) | REG := imm. p = imm >> 28; hi16 = (imm >> 12) & 0xFFFF; `B3B5` when imm bit 11 is set; X = (imm & 0x7FF) << 5 \| R. R: r0-r7 = 0-7, g0-g7 = 8-15, modu0-3 = 16-19, mod4 = 22, mod3 = 23, s0-s3 = 24-27, mod0 = 28, mod1 = 29, mod2 = 30, sp = 31. `SC.mov #0x63100,r0` = `F800 0063 B3B4 2000` | [device] r0-r7, g, s0 |
 | `S.mov #imm32,aN` / `S.mov{u} #imm32,aN` | `F8xx hi 8DEC/8DED pay` | aN := imm32, signed or `{u}` unsigned. Prefix = `F800` \| ((imm >> 27) & 0x1F); hi = (imm >> 11) & 0xFFFF; opcode `8DEC` \| ((imm >> 10) & 1); pay = ((imm >> 8) & 3) << 14 \| u << 13 \| 1 << 12 \| N << 8 \| (imm & 0xFF). `S.mov #0x89ABCDEF,a1` = `F811 3579 8DED 51EF` | [device] 01, 05, 06 |
 | `SC.adds rA,#imm,rD` | 1 cell, e.g. `0455` = r5 += 4 | rD := rA + imm (6-bit immediate) | [device] 05 |
-| `SC.mov aN,rM` / `SC.mov rN,gM` / `SC.mov aN,gM` | 1 cell (`0F10` = a0 -> r1, `0E91` = r1 -> g1) | register moves | [device] |
+| `SC.mov aN,rM` / `aN,gM` / `aN,sp` | 1 cell (`0F10` = a0 -> r1) or 2 cells (`B3D8`, `aN << 5 \| R`) | accumulator -> address/general/sp register | [device] |
+| `SC.mov r/g,r/g` / `S.mov aS,aD` | 1 cell (`0E00 \| dst<<4 \| src` for r0-7/g0-7; `1300 \| D<<4 \| S` for a0-15) | register-to-register move | [device] |
 
 ### Loads and stores (32-bit words, byte addresses)
 
@@ -84,13 +85,15 @@ Tags: **[device]** means the instruction ran on the hardware and the result was 
 | syntax | cells | effect | status |
 |---|---|---|---|
 | `SC.cmpzs{eq} rN,PRED` / `{neq}` | 1 cell (`0962` = r2 -> prg2) | PRED := (rN == 0) / (rN != 0) | [device] 02 |
+| `S.cmp{eq} aN,#0x0,prP` | `8DC6`, `P << 8 \| N` (P = 0-3, N = 0-15) | prP := (aN == 0) | [device] |
 | `SC.tsts{bit} g1,#0x1D,prs0` | `B3D4 03A9` | prs0 := bit 29 of g1 | [device] |
 | `SQ.mov aN,lci0` | `9E80 pay`, pay = N << 10 \| `9F` | lci0 := aN. The low 5 bits of pay are a predicate; `1F` = always | [device] 03 |
 | `SQ.bkrep lci0,LABEL` | `9C40 \| (d/2 >> 9)`, `(d/2 & 0x1FF) << 7 \| 07`, d = LABEL - pc, 0..0xFFE | hardware loop over the instructions up to and including the one at `LABEL`, run **lci0 + 1 times**. Loop rules: PITFALLS.md | [device] 03, 10-14 |
 | `SQ.modlci lci0<<1+1` | `3C84` | lci0 := 2·lci0 + 1 | [device] 04 |
-| `SQ.br{nt\|t} ADDR[,?PRED]` | `F800`, `ADDR >> 15`, `9B00 \| t << 5 \| ADDR[14:10]`, `ADDR[9:1] << 7 \| P` | absolute branch, any direction. P: pr0-3 = 0-3, prs0-3 = 10-13, prg0-2 = 14-16, always = 1F. `{t}` / `{nt}` is the static prediction | [device] |
-| `SQ.call{t} ADDR` | `F800`, `ADDR >> 15`, `9B60 \| ADDR[14:10]`, `ADDR[9:1] << 7 \| 1F` | absolute call | [device] |
-| `SQ.brr{..} LABEL[,?PRED]` / `SQ.callr{..}` | `9AA0` / `9AE0`, `(d/2) << 7 \| ds << 5 \| P`, d = 0..0x3FE | short forward branch / call; `{ds1}` `{ds2}` `{ds4}` delay slots | [encoding]; the branch to itself (`3007`) is the device-proven halt |
+| `SQ.br{nt\|t[,dsN]} ADDR[,?PRED]` | `F800`, `ADDR >> 15`, `9B00 \| t << 5 \| ADDR[14:10]`, `ADDR[9:1] << 7 \| ds << 5 \| P` | absolute branch, any direction. P: pr0-3 = 0-3, prs0-3 = 10-13, prg0-2 = 14-16, always = 1F. `{t}` / `{nt}` is the static prediction; optional `{ds1}` `{ds2}` `{ds4}` delay slots | [device] |
+| `SQ.call{t[,dsN]} ADDR` | `F800`, `ADDR >> 15`, `9B60 \| ADDR[14:10]`, `ADDR[9:1] << 7 \| ds << 5 \| 1F` | absolute call (optional `{ds1}` `{ds2}` `{ds4}` delay slots) | [device] |
+| `SQ.brr{..} LABEL[,?PRED]` / `SQ.callr{..}` | 2 cells `9A80/9AA0/9AE0`, `(d/2) << 7 \| ds << 5 \| P` (d = 0..0x3FE); or 4 cells `{..,ext}`: `F8xx YYYY`, `9A80 \| sub << 5 \| lo14[13:9]`, `lo14[8:0] << 7 \| ds << 5 \| P` (38-bit signed halfword displacement relative to `F8xx`, forward or backward) | PC-relative branch / call; `{ds1}` `{ds2}` `{ds4}` delay slots | [device] 4-cell `{ext}` forward & backward; short halt `3007` |
+| `SQ.ret` / `LS0.push lr` / `LS0.pop lr` | `3C1F` / `5C90` / `5C10` (1 cell each) | return from subroutine / push & pop link register | [device] |
 | `SQ.dint` / `SQ.eint` | `9C80 0000` / `9C80 0001` | disable / enable interrupts | [device] |
 | `SQ.set #0x3F,imask` / `SQ.rst #0x0F,ipendt` | `9E00 083F` / `9E00 610F` | set interrupt mask bits / clear pending bits | [device] |
 
@@ -108,6 +111,5 @@ Tags: **[device]** means the instruction ran on the hardware and the result was 
 
 ## 3. Not known yet
 
-* A relative 32-bit branch form; backward branches use the absolute `SQ.br` instead.
 * A readable cycle counter: none found. The profiler registers (cpm 0x308 / 0x30C) read 0.
 * Floating point: none usable.

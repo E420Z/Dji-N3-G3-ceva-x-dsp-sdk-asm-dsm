@@ -110,14 +110,15 @@ def disassemble(cells, base=0, show_nops=False):
     """memory-order cells (first cell at byte address base, base 16-byte aligned) -> [(address, cells, text)]
     (address = the instruction's logical (execution-order) byte address: the one branches and loops use)"""
     cells = list(cells) + [NOP] * (-len(cells) % 8)
-    out = []
+    logical = []
     for L in range(0, len(cells), 8):
-        logical = cells[L:L + 8][::-1]                       # execution order within the line
-        i = 0
-        while i < 8:
-            pc = base + 2 * (L + i)
-            text, n = decode(logical, i, pc)
-            if text != "nop" or show_nops:
-                out.append((pc, logical[i:i + n], text))
-            i += n
+        logical.extend(cells[L:L + 8][::-1])                 # execution order across all lines
+    out = []
+    i = 0
+    while i < len(logical):
+        pc = base + 2 * i
+        text, n = decode(logical, i, pc)
+        if text != "nop" or show_nops:
+            out.append((pc, logical[i:i + n], text))
+        i += n
     return out

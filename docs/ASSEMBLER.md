@@ -47,8 +47,8 @@ python cevadis.py --hex "CELL CELL ..."              # cells in memory order
 
 Formulas, for every operand value:
 
-* `SC.mov #imm32,REG` (r, g, s, mod, modu, sp); `S.mov[{u}] #imm32,aN`; `S.mov #imm16,modg`
-* `SQ.mov aN,lci0`, `SQ.bkrep lci0,LABEL`, `SQ.br{t|nt} ADDR[,?PRED]`, `SQ.call{t} ADDR`, `SQ.brr` / `SQ.callr`
+* `SC.mov #imm32,REG` / `SC.mov{12} #imm12,REG` (r, g, s, mod, modu, sp); `SC.mov aN,sp`; `S.mov[{u}] #imm32,aN`; `S.mov #imm16,modg`; `S.cmp{eq} aN,#0x0,prP`
+* `SQ.mov aN,lci0`, `SQ.bkrep lci0,LABEL`, `SQ.br{t|nt[,dsN]} ADDR[,?PRED]`, `SQ.call{t[,dsN]} ADDR`, `SQ.brr` / `SQ.callr` (2-cell short and 4-cell signed `{..,ext}` PC-relative), optional leading `|| ` for VLIW parallel bit `0x4000` on extended forms
 * predicated stores `LS0.st{dw} aY,(rN)[+],?PRED`; `M0.mpy[{su|us|uu}]`
 * `VB.vadd16/vsub16/vadd32/vsub32/vxor/vand{8op}` and `VB.vshift{8op,ar|lg}` on any vi / vo registers;
   `VB.vlbf #imm,vps0|vmsn0|vsatmod|vrndx|vrndv`
@@ -62,7 +62,7 @@ M0.add / M0.sub  a,a,a   a,#imm,a  M1.add / M1.sub  a,a,a
 M0.mac  aNl|h,aNl|h,a              M0.mpy{2b}  aNl|h,aNl|h,a
 M0.abs{dw} a,a    M0.neg a,a       S.and / S.or / S.xor  a,a
 S.shift{dw,ar|lg} a,#imm,a         SC.adds r,#imm,r
-SC.cmpzs{eq|neq} r,PRED            SC.mov a,r   a,g   r,g
+SC.cmpzs{eq|neq} r,PRED            SC.mov a,r|g   r|g,r|g   S.mov a,a
 LS0.vlddw{8dw} (r)|(r)+|(r)+s0,vi  (r)+s0,vo     LS1.vlddw{8dw} (r)|(r)+s0,vi
 LS0.vstdw{8dw} vi,(r)|(r)+s0       vo,(r)+s0
 VB.vfill{8op,dw} vc,vi             VB.vmovi #imm,vc
@@ -71,7 +71,7 @@ VA.vmpyxp{8op,conj} vi,vi,vi
 
 Exact encodings that ran on the hardware (`cevax/fixed.py`): core-register access (`SC.in/out{dw,cpm}`,
 `SC.tsts{bit}`, `SC.mov modp|modpb,rN`), interrupt control (`SQ.dint`, `SQ.eint`, `SQ.set #0x3F,imask`,
-`SQ.rst #0x0F,ipendt`), `SQ.modlci lci0<<1+1`, `SC.lbf` (vux, stride0, stride1), `VB.vmova` forms, `VA.vmpy` forms and
+`SQ.rst #0x0F,ipendt`), `SQ.ret`, `LS0.push lr`, `LS0.pop lr`, `SQ.modlci lci0<<1+1`, `SC.lbf` (vux, stride0, stride1), `VB.vmova` forms, `VA.vmpy` forms and
 `LS0.vstdw{8dw,concat}`.
 
 Anything else: `.cells` / `.mem`. The disassembler decodes all of the above and prints `.cells XXXX` for unknown cells.
