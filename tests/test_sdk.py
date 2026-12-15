@@ -58,8 +58,18 @@ dis_rel = [(a, t) for a, _, t in cevax.disassemble(cevax.image(prog_rel), base=0
 check(dis_rel == [(0x2002, "SQ.brr{t,ext} 0x2000"), (0x2010, "SQ.callr{t,ext} 0x2018"), (0x2018, "SQ.ret")],
       "assemble/disassemble SQ.brr{t,ext}: %s" % (dis_rel,))
 for t in ("SQ.ret", "LS0.push lr", "LS0.pop lr", "SC.mov a2,sp", "SC.mov r0,r3", "SC.mov g6,r0", "SC.mov g1,g5",
-          "S.mov a2,a0", "S.mov a15,a7", "S.cmp{eq} a1,#0x0,pr0", "S.cmp{eq} a8,#0x0,pr3"):
+          "S.mov a2,a0", "S.mov a15,a7", "S.cmp{eq} a1,#0x0,pr0", "S.cmp{eq} a8,#0x0,pr3",
+          "SC.out{dw,cpm} r0,(r2)", "SC.out{dw,cpm} r7,(r5)", "SC.out{dw,cpm} g1,(r0)", "SC.out{dw,cpm} g7,(r7)",
+          "SC.in{dw,cpm} (r1),r0", "SC.in{dw,cpm} (r4),r7", "SC.in{dw,cpm} (r1),g1", "SC.in{dw,cpm} (r6),g5"):
     check(codec.decode(codec.encode(t))[0] == t, t)
+# post-increment -> SC.adds silicon hazard: distance 1 must raise XErr, distance 2 (1 nop) must pass
+try:
+    X({0x1000: 0x12345678}).run(["SC.mov #0x1000,r0", "nop", "nop", "nop", "nop", "LS0.ld{dw} (r0)+,a4", "SC.adds r0,#0x10,r0"], layout="pack")
+    check(False, "sim missed post-increment -> SC.adds hazard at distance 1")
+except XErr:
+    pass
+x_pi = X({0x1000: 0x12345678}).run(["SC.mov #0x1000,r0", "nop", "nop", "nop", "nop", "LS0.ld{dw} (r0)+,a4", "nop", "SC.adds r0,#0x10,r0", "nop", "nop"], layout="pack")
+check(x_pi.r.get("r0") == 0x1014, "sim post-increment + SC.adds at distance 2: got %s" % (x_pi.r.get("r0"),))
 # cross-16-byte-line instruction disassembly (2-cell instruction straddling offset 0x0E -> 0x10)
 logical_cross = [codec.NOP] * 7 + codec.encode("SQ.mov a4,lci0") + [codec.NOP] * 7
 mem_cross = logical_cross[0:8][::-1] + logical_cross[8:16][::-1]
