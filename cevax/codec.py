@@ -174,19 +174,35 @@ _FIXED = {norm(t): list(c) for t, c in FIXED.items()}
 _FIXED_REV = {tuple(c): t for t, c in FIXED.items()}
 
 # ---- formulas
-def enc_vu(val, reg):
-    """SC.mov #imm32,reg: prefix, high 16 bits, opcode (bit 11 of the value in its low bit), low 11 bits | register"""
-    return [0xF800 | ((val >> 28) & 0xF), (val >> 12) & 0xFFFF, 0xB3B5 if val & 0x800 else 0xB3B4, ((val & 0x7FF) << 5) | reg]
+DS_FLAGS = {"": 0, "ds1": 1, "ds2": 2, "ds4": 3}
+DS_NAMES = ("", "ds1", "ds2", "ds4")
 
-def enc_movacc(val, n, u):
+def enc_vu(val, reg, parallel=False):
+    """SC.mov #imm32,reg: prefix, high 16 bits, opcode (bit 11 of the value in its low bit), low 11 bits | register"""
+    op = (0xB3B5 if val & 0x800 else 0xB3B4) | (0x4000 if parallel else 0)
+    return [0xF800 | ((val >> 28) & 0xF), (val >> 12) & 0xFFFF, op, ((val & 0x7FF) << 5) | reg]
+
+def enc_movacc(val, n, u, parallel=False):
     """S.mov{u} #imm32,aN (u = 1: unsigned) / S.mov #imm32,aN"""
     pay = (((val >> 8) & 3) << 14) | (u << 13) | (1 << 12) | (n << 8) | (val & 0xFF)
-    return [0xF800 | ((val >> 27) & 0x1F), (val >> 11) & 0xFFFF, 0x8DEC | ((val >> 10) & 1), pay]
+    op = (0x8DEC | ((val >> 10) & 1)) | (0x4000 if parallel else 0)
+    return [0xF800 | ((val >> 27) & 0x1F), (val >> 11) & 0xFFFF, op, pay]
 
-def enc_br(addr, pred="", taken=False, call=False):
-    """SQ.br{nt|t} ADDR[,?pred] / SQ.call{t} ADDR: absolute, any 32-bit even address"""
-    op = 0x9B60 if call else 0x9B00 | (0x20 if taken else 0)
-    return [0xF800, (addr >> 15) & 0xFFFF, op | ((addr >> 10) & 0x1F), (((addr >> 1) & 0x1FF) << 7) | BR_PRED[pred]]
+def enc_br(addr, pred="", taken=False, call=False, ds=0, parallel=False):
+    """SQ.br{nt|t[,dsN]} ADDR[,?pred] / SQ.call{t[,dsN]} ADDR: absolute, any 32-bit even address"""
+    op = (0x9B60 if call else 0x9B00 | (0x20 if taken else 0)) | (0x4000 if parallel else 0)
+    return [0xF800, (addr >> 15) & 0xFFFF, op | ((addr >> 10) & 0x1F),
+            (((addr >> 1) & 0x1FF) << 7) | ((ds & 3) << 5) | BR_PRED[pred]]
+
+def enc_brr_ext(disp, pred="", taken=True, call=False, ds=0, parallel=False):
+    """4-cell signed PC-relative SQ.brr{nt|t,ext[,dsN]} / SQ.callr{t,ext[,dsN]} (relative to F8xx cell)"""
+    if disp & 1: raise EncodeError("branch displacement must be even: %d" % disp)
+    units = (disp >> 1) & ((1 << 38) - 1)
+    lo14 = units & 0x3FFF; ext24 = (units >> 14) & 0xFFFFFF
+    sub = 0x60 if call else (0x20 if taken else 0x00)
+    op = (0x9A80 | sub | ((lo14 >> 9) & 0x1F)) | (0x4000 if parallel else 0)
+    return [0xF800 | ((ext24 >> 16) & 0xFF), ext24 & 0xFFFF, op,
+            ((lo14 & 0x1FF) << 7) | ((ds & 3) << 5) | BR_PRED[pred]]
 
 def target(tok, labels):
     if labels and tok in labels: return labels[tok]
@@ -194,28 +210,61 @@ def target(tok, labels):
     except ValueError: raise EncodeError("unknown label %s" % tok)
 
 def encode(text, pc=0, labels=None, in_packet=False):
-    t = re.sub(r"\s+", " ", text.strip()); tl = t.lower()
+    t = re.sub(r"\s+", " ", text.strip())
+    parallel = False
+    if t.startswith("||"):
+        parallel = True; t = t[2:].strip()
+    tl = t.lower()
     if tl in ("nop", "sq.nop"): return [NOP]
     if tl == "halt": return [HALT]
     m = re.match(r"SC\.mov #(\S+),(\w+)$", t, re.I)
-    if m and m.group(2).lower() in VU_REGS: return enc_vu(imm(m.group(1)), VU_REGS[m.group(2).lower()])
+    if m and m.group(2).lower() in VU_REGS: return enc_vu(imm(m.group(1)), VU_REGS[m.group(2).lower()], parallel)
+    m = re.match(r"SC\.mov\{12\} #(\S+),(\w+)$", t, re.I)
+    if m and m.group(2).lower() in VU_REGS:
+        v = imm(m.group(1))
+        if v > 0xFFF: raise EncodeError("12-bit immediate out of range: %s" % t)
+        op = (0xB3B5 if v & 0x800 else 0xB3B4) | (0x4000 if parallel else 0)
+        return [op, ((v & 0x7FF) << 5) | VU_REGS[m.group(2).lower()]]
+    m = re.match(r"SC\.mov a(\d+),(\w+)$", t, re.I)
+    if m and int(m.group(1)) < 32 and m.group(2).lower() in VU_REGS and not re.match(r"[rg]\d$", m.group(2), re.I):
+        return [0xB3D8, (int(m.group(1)) << 5) | VU_REGS[m.group(2).lower()]]
     m = re.match(r"S\.mov #(\S+),modg$", t, re.I)
     if m and imm(m.group(1)) <= 0xFFFF: return [0x8DE2, imm(m.group(1))]
     m = re.match(r"S\.mov(\{u\})? #(\S+),a(\d+)$", t, re.I)
-    if m and int(m.group(3)) < 16: return enc_movacc(imm(m.group(2)), int(m.group(3)), 1 if m.group(1) else 0)
+    if m and int(m.group(3)) < 16: return enc_movacc(imm(m.group(2)), int(m.group(3)), 1 if m.group(1) else 0, parallel)
+    m = re.match(r"S\.cmp\{eq\} a(\d+),#(\S+),pr([0-3])$", t, re.I)
+    if m and int(m.group(1)) < 16 and imm(m.group(2)) == 0:
+        return [0x8DC6, (int(m.group(3)) << 8) | int(m.group(1))]
     m = re.match(r"SQ\.mov a(\d+),lci0$", t, re.I)
     if m and int(m.group(1)) < 32: return [0x9E80, (int(m.group(1)) << 10) | 0x9F]     # predicate 1F = always
-    m = re.match(r"SQ\.br\{(nt|t)\} (\w+)(?:,\?(\w+))?$", t, re.I)
-    if m: return enc_br(target(m.group(2), labels), (m.group(3) or "").lower(), m.group(1).lower() == "t")
-    m = re.match(r"SQ\.call\{t\} (\w+)$", t, re.I)
-    if m: return enc_br(target(m.group(1), labels), call=True)
+    m = re.match(r"SQ\.(br|call)\{([^}]*)\} (\w+)(?:,\?(\w+))?$", t, re.I)
+    if m:
+        is_call = m.group(1).lower() == "call"
+        flags = [f.lower() for f in m.group(2).split(",") if f]
+        taken = "t" in flags
+        if not is_call and not ("t" in flags or "nt" in flags): raise EncodeError("SQ.br needs {t} or {nt}: %s" % t)
+        if is_call and "t" not in flags: raise EncodeError("SQ.call needs {t}: %s" % t)
+        ds_f = [f for f in flags if f not in ("t", "nt")]
+        if len(ds_f) > 1 or (ds_f and ds_f[0] not in DS_FLAGS): raise EncodeError("unknown branch flag: %s" % t)
+        ds = DS_FLAGS[ds_f[0]] if ds_f else 0
+        pred = (m.group(4) or "").lower()
+        if is_call and pred: raise EncodeError("SQ.call does not take a predicate: %s" % t)
+        return enc_br(target(m.group(3), labels), pred, taken, is_call, ds, parallel)
     m = re.match(r"SQ\.(brr|callr)\{([^}]*)\} (\w+)(?:,\?(\w+))?$", t, re.I)
     if m:
+        is_call = m.group(1).lower() == "callr"
+        flags = [f.lower() for f in m.group(2).split(",") if f]
+        is_ext = "ext" in flags; taken = "nt" not in flags
+        ds_f = [f for f in flags if f not in ("t", "nt", "ext")]
+        if len(ds_f) > 1 or (ds_f and ds_f[0] not in DS_FLAGS): raise EncodeError("unknown branch flag: %s" % t)
+        ds = DS_FLAGS[ds_f[0]] if ds_f else 0
         tgt = target(m.group(3), labels); disp = tgt - pc
-        flags = [f for f in m.group(2).split(",") if f and f != "t"]
-        ds = {"": 0, "ds1": 1, "ds2": 2, "ds4": 3}[flags[0] if flags else ""]
-        if disp < 0 or disp > 0x3FE or disp & 1: raise EncodeError("short branch needs 0 <= target - pc <= 0x3FE: %s" % t)
-        return [0x9AA0 if m.group(1).lower() == "brr" else 0x9AE0, ((disp // 2) << 7) | (ds << 5) | BR_PRED[(m.group(4) or "").lower()]]
+        pred = (m.group(4) or "").lower()
+        if is_ext: return enc_brr_ext(disp, pred, taken, is_call, ds, parallel)
+        if disp < 0 or disp > 0x3FE or disp & 1:
+            raise EncodeError("short branch needs 0 <= target - pc <= 0x3FE (use {...,ext} for long/backward): %s" % t)
+        op0 = (0x9AE0 if is_call else (0x9AA0 if taken else 0x9A80)) | (0x4000 if parallel else 0)
+        return [op0, ((disp // 2) << 7) | (ds << 5) | BR_PRED[pred]]
     m = re.match(r"SQ\.bkrep lci0,(\w+)$", t, re.I)
     if m:
         disp = target(m.group(1), labels) - pc                 # to the loop's last instruction
@@ -262,26 +311,46 @@ def decode(cells, i=0, pc=0):
     c0 = cells[i]; rest = len(cells) - i
     if c0 == NOP: return "nop", 1
     if c0 == HALT: return "halt", 1
-    if c0 & 0xFFF0 == 0xF800 and rest >= 4:
+    if c0 & 0xFF00 == 0xF800 and rest >= 4:
         hi, op, lo = cells[i + 1], cells[i + 2], cells[i + 3]
-        if op in (0xB3B4, 0xB3B5):
-            val = ((c0 & 0xF) << 28) | (hi << 12) | ((1 if op == 0xB3B5 else 0) << 11) | (lo >> 5)
+        par = "|| " if op & 0x4000 else ""
+        op_b = op & ~0x4000
+        if c0 & 0xFFF0 == 0xF800 and op_b in (0xB3B4, 0xB3B5):
+            val = ((c0 & 0xF) << 28) | (hi << 12) | ((1 if op_b == 0xB3B5 else 0) << 11) | (lo >> 5)
             reg = VU_NAMES.get(lo & 0x1F, "?%d" % (lo & 0x1F))
-            return "SC.mov #0x%X,%s" % (val, reg), 4
-        if op & 0xFFFE == 0x8DEC:
-            pass
-        if op & 0xFFC0 == 0x9B00 or op & 0xFFE0 == 0x9B60:
-            addr = ((hi & 0xFFFF) << 15) | ((op & 0x1F) << 10) | (((lo >> 7) & 0x1FF) << 1)
-            pred = lo & 0x1F
-            if op & 0xFFE0 == 0x9B60: return "SQ.call{t} 0x%X" % addr, 4
+            return "%sSC.mov #0x%X,%s" % (par, val, reg), 4
+        if c0 & 0xFFE0 == 0xF800 and op_b & 0xFFFE == 0x8DEC:
+            val = ((c0 & 0x1F) << 27) | (hi << 11) | ((op_b & 1) << 10) | (((lo >> 14) & 3) << 8) | (lo & 0xFF)
+            return "%sS.mov%s #0x%X,a%d" % (par, "{u}" if lo & 0x2000 else "", val & M32, (lo >> 8) & 0xF), 4
+        if c0 == 0xF800 and (op_b & 0xFFC0 == 0x9B00 or op_b & 0xFFE0 == 0x9B60):
+            addr = ((hi & 0xFFFF) << 15) | ((op_b & 0x1F) << 10) | (((lo >> 7) & 0x1FF) << 1)
+            ds = (lo >> 5) & 3; pred = lo & 0x1F
+            fl = ",".join(x for x in ("t" if (op_b & 0xFFE0 == 0x9B60 or op_b & 0x20) else "nt", DS_NAMES[ds]) if x)
+            if op_b & 0xFFE0 == 0x9B60: return "%sSQ.call{%s} 0x%X" % (par, fl, addr), 4
             p = "" if pred == 0x1F else ",?" + BR_PRED_NAME.get(pred, "p%d" % pred)
-            return "SQ.br{%s} 0x%X%s" % ("t" if op & 0x20 else "nt", addr, p), 4
-    if c0 & 0xFFE0 == 0xF800 and rest >= 4 and cells[i + 2] & 0xFFFE == 0x8DEC:
-        hi, op, pay = cells[i + 1], cells[i + 2], cells[i + 3]
-        val = ((c0 & 0x1F) << 27) | (hi << 11) | ((op & 1) << 10) | (((pay >> 14) & 3) << 8) | (pay & 0xFF)
-        return "S.mov%s #0x%X,a%d" % ("{u}" if pay & 0x2000 else "", val & M32, (pay >> 8) & 0xF), 4
+            return "%sSQ.br{%s} 0x%X%s" % (par, fl, addr, p), 4
+        if op_b & 0xFF80 == 0x9A80 and ((op_b >> 5) & 3) in (0, 1, 3):
+            ext24 = ((c0 & 0xFF) << 16) | hi
+            lo14 = ((op_b & 0x1F) << 9) | ((lo >> 7) & 0x1FF)
+            full = (ext24 << 14) | lo14
+            if ext24 & 0x800000: full -= 1 << 38
+            tgt = (pc + full * 2) & M32
+            sub = (op_b >> 5) & 3; ds = (lo >> 5) & 3; pred = lo & 0x1F
+            mnem = "callr" if sub == 3 else "brr"
+            fl = ",".join(x for x in ("t" if sub in (1, 3) else "nt", "ext", DS_NAMES[ds]) if x)
+            p = "" if pred == 0x1F else ",?" + BR_PRED_NAME.get(pred, "p%d" % pred)
+            return "%sSQ.%s{%s} 0x%X%s" % (par, mnem, fl, tgt, p), 4
     if rest >= 2:
         c1 = cells[i + 1]
+        if c0 & ~0x4000 in (0xB3B4, 0xB3B5):
+            par = "|| " if c0 & 0x4000 else ""
+            val = ((1 if (c0 & ~0x4000) == 0xB3B5 else 0) << 11) | (c1 >> 5)
+            reg = VU_NAMES.get(c1 & 0x1F, "?%d" % (c1 & 0x1F))
+            return "%sSC.mov{12} #0x%X,%s" % (par, val, reg), 2
+        if c0 == 0xB3D8 and (c1 & 0x1F) in VU_NAMES and (c1 & 0x1F) >= 16 and not (c1 & 0xFC00):
+            return "SC.mov a%d,%s" % ((c1 >> 5) & 0x1F, VU_NAMES[c1 & 0x1F]), 2
+        if c0 == 0x8DC6 and not (c1 & 0xFCF0):
+            return "S.cmp{eq} a%d,#0x0,pr%d" % (c1 & 0xF, (c1 >> 8) & 3), 2
         if c0 == 0x8DE2: return "S.mov #0x%X,modg" % c1, 2
         if c0 & ~0x4000 in (0xBFE4, 0xBFE5, 0xBFE6) and c1 & 0x1C == 0x1C:
             ext = c0 & 0x4000
@@ -301,11 +370,13 @@ def decode(cells, i=0, pc=0):
         if c0 & 0xFFF8 == 0x9C40:
             disp = (((c0 & 7) << 9) | (c1 >> 7)) * 2
             if c1 & 0x7F == 0x07: return "SQ.bkrep lci0,0x%X" % (pc + disp), 2
-        if c0 in (0x9AA0, 0x9AE0):
+        if c0 & ~0x4000 in (0x9A80, 0x9AA0, 0x9AE0):
+            par = "|| " if c0 & 0x4000 else ""
+            op_b = c0 & ~0x4000
             disp = (c1 >> 7) * 2; ds = (c1 >> 5) & 3; pred = c1 & 0x1F
-            fl = ",".join(x for x in ("t", ("", "ds1", "ds2", "ds4")[ds]) if x)
+            fl = ",".join(x for x in ("nt" if op_b == 0x9A80 else "t", DS_NAMES[ds]) if x)
             p = "" if pred == 0x1F else ",?" + BR_PRED_NAME.get(pred, "p%d" % pred)
-            return "SQ.%s{%s} 0x%X%s" % ("brr" if c0 == 0x9AA0 else "callr", fl, pc + disp, p), 2
+            return "%sSQ.%s{%s} 0x%X%s" % (par, "callr" if op_b == 0x9AE0 else "brr", fl, pc + disp, p), 2
         if c0 & 0xF8FF == 0x8038 and (c0 >> 8) & 7 != 7:       # predicated store
             txt, n = decode([0x8738, c1], 0, pc)
             if n == 2 and txt.startswith("LS0.st"): return "%s,?%s" % (txt, ST_PRED_NAME[(c0 >> 8) & 7]), 2
