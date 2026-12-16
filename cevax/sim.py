@@ -7,7 +7,7 @@ the OLD value on the hardware; here it is an error, so a missing NOP is found be
 
 Issue distances checked (producer -> first packet that may read the result):
   M0 / M1 / S results 5 (2 as the data of a store)    S.mov #imm 4 (1 as the data of a store)    LS0.ld 5
-  SC.mov #imm -> rN 3    SC.mov aN -> rN 5    SC.adds 3    SC.cmpzs -> predicate 2    pointer post-increment 1
+  SC.mov #imm -> rN 3    SC.mov aN -> rN 5    SC.adds 3    SC.cmpzs -> predicate 2    pointer post-increment 1 (2 -> SC.adds)
   vector load -> store 3    SQ.mov reads its source 3 packets later than other units do (LAT + 3)
 Timing follows the layout: in the pack layout one source line = one packet (nop included); in the line layout each
 instruction runs after its line's NOPs (8 - cells of them). Labels and .align take no time. A loop's two tail packets
@@ -157,7 +157,11 @@ class X:
         elif op.startswith("SC.cmpzs"):
             z = s32(g(a[0])) == 0
             self.p[a[1]] = z if "{eq}" in op else not z; self.ready[a[1]] = self.t + LAT["pred"]
-        elif op == "SC.adds": self._set(a[2], g(a[0]) + v(a[1]), "adds")
+        elif op == "SC.adds":
+            if self.check and self.kind.get(a[0]) == "postinc" and self.ready.get(a[0], 0) + 1 > self.t:
+                raise XErr("SC.adds reads %s at packet %d after post-increment, needs %d (line %d: %s)" % (
+                    a[0], self.t, self.ready[a[0]] + 1, self.i, self.cur))
+            self._set(a[2], g(a[0]) + v(a[1]), "adds")
         elif op in ("LS0.ld{dw}", "LS0.ld{dw,u}"):
             rn, inc = self._ptr(a[0]); p = g(rn); self._set(a[1], self.load(p), "ld")
             if inc: self._set(rn, p + 4, "postinc")

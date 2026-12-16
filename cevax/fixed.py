@@ -3,10 +3,6 @@ vector-setup instructions whose general bit layout is not part of forms.py. Ever
 device in working programs."""
 
 FIXED = {
-    'SC.out{dw,cpm} r0,(r2)': (0xB3B9, 0xA040),
-    'SC.out{dw,cpm} r1,(r2)': (0xB3B9, 0xA041),
-    'SC.out{dw,cpm} g2,(r1)': (0xB3B9, 0xA02A),
-    'SC.in{dw,cpm} (r1),g1': (0xB3B8, 0xA121),
     'VB.vlbf #0x0F,vsatmod': (0xBFF5, 0xC20F),
     'VB.vlbf #0x0,vrndx': (0xBFF5, 0xCA00),
     'VB.vlbf #0x0,vrndv': (0xBFF5, 0x9E00),
@@ -43,8 +39,6 @@ FIXED = {
     'VB.vlbf #0x10,vps0': (0xBFF5, 0xC610),
     'SQ.dint': (0x9C80, 0x0000),
     'SQ.rst #0x0F,ipendt': (0x9E00, 0x610F),
-    'SC.out{dw,cpm} g1,(r0)': (0xB3B9, 0xA009),
-    'SC.out{dw,cpm} g1,(r1)': (0xB3B9, 0xA029),
     'SC.mov modp,r0': (0xB3EC, 0x000D),
     'SC.mov modpb,r1': (0xB3EC, 0x0031),
     'SQ.set #0x3F,imask': (0x9E00, 0x083F),
