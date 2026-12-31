@@ -64,9 +64,11 @@ class X:
             m = re.match(r"SQ\.br\{(nt|t)\}\s+([A-Za-z_]\w*)(?:\s*,\s*\?(\w+))?$", s)
             n = 4 if m else 2 if s.startswith("SQ.bkrep") else None
             if n is None:
-                try: n = len(encode(s, 0x10000, {}))
+                op = s.split()[0]
+                # The simulator accepts spaces around commas in product operands.
+                source = re.sub(r"\s*,\s*", ",", s) if op in PRODUCT_MODES else s
+                try: n = len(encode(source, 0x10000, {}))
                 except Exception as exc:
-                    op = s.split()[0]
                     if op in N3_OPS or op in PRODUCT_MODES:
                         raise XErr("cannot encode %s" % s) from exc
                     n = 2

@@ -9,6 +9,17 @@ from cevax.sim import X, XErr
 
 
 class N3Test(unittest.TestCase):
+    def test_product_spacing(self):
+        for op, expected in (("M0.mac", 17), ("M0.mpy", 12)):
+            for sep in (",", ", ", " \t,  "):
+                with self.subTest(op=op, sep=sep):
+                    sim = X({})
+                    sim.r.update(a0=3 << 16, a1=4 << 16, a2=5)
+                    sim.run([op + " " + sep.join(("a0h", "a1h", "a2"))])
+                    self.assertEqual(sim.r["a2"], expected)
+            with self.assertRaisesRegex(XErr, "cannot encode"):
+                X({}).run([op + " a16h, a1h, a2"])
+
     def test_layouts(self):
         for words, text in [
             ("89E6 C002", "M0.add{b15} a2,a0,a0"),
