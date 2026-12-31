@@ -19,7 +19,7 @@ Memory is a dict of 32-bit words by byte address; unset words read as 0x5A5A5A5A
   python -c "from cevax.sim import X; x = X({}).run(open('prog.s').read().splitlines(), layout='line'); print(x.r)"
 """
 import re
-from .codec import encode
+from .codec import PRODUCT_MODES, encode
 M32 = 0xFFFFFFFF
 def s32(v): v &= M32; return v - (1 << 32) if v & 0x80000000 else v
 LAT = {"alu": 5, "movi": 4, "ld": 5, "scimm": 3, "scacc": 5, "adds": 3, "pred": 2, "postinc": 1, "vld": 3, "vinc": 2}
@@ -139,12 +139,13 @@ class X:
         elif op in ("M0.sub", "M1.sub"): self._set(a[2], g(a[0]) - v(a[1]), "alu")
         elif op in ("M0.abs", "M0.abs{dw}"): self._set(a[1], abs(s32(g(a[0]))), "alu")
         elif op == "M0.neg": self._set(a[1], -s32(g(a[0])), "alu")
-        elif op in ("M0.mac", "M0.mpy", "M0.mpy{su}"):           # 16 x 16 signed: halves aNl / aNh
-            def h(t):
+        elif op in PRODUCT_MODES:
+            def h(t, sign):
                 x = g(t[:-1]); x = (x >> 16) & 0xFFFF if t[-1] == "h" else x & 0xFFFF
-                return x - 0x10000 if x & 0x8000 else x
-            acc = g(a[2]) if op == "M0.mac" else 0
-            self._set(a[2], acc + h(a[0]) * h(a[1]), "alu")
+                return x - 0x10000 if sign == "s" and x & 0x8000 else x
+            first, second = PRODUCT_MODES[op]
+            acc = g(a[2]) if ".mac" in op else 0
+            self._set(a[2], acc + h(a[0], first) * h(a[1], second), "alu")
         elif op.startswith("S.shift{dw,"):
             n = s32(v(a[1])); x = g(a[0])
             if n >= 0: r = x << n

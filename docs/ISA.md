@@ -71,14 +71,26 @@ Tags: **[device]** means the instruction ran on the hardware and the result was 
 | `M0.add aA,aB,aD` / `M0.sub aA,aB,aD` | `89E6 X`, X = add·0x4000 \| D << 8 \| B << 4 \| A (`4131` = a1 + a3 -> a1) | full 32-bit add / subtract (aD := aA - aB) | [device] 01, 10 |
 | `M0.add aA,#imm,aD` / `M0.sub aA,#imm,aD` | `89E9 X` / `89E8 X` | add / subtract an 8-bit immediate | [device] 03 |
 | `M1.add`, `M1.sub` | as M0 on the second unit | | [encoding] |
-| `M0.mac aAx,aBx,aD` | `89CC pay` (`C143` = a3l × a4l + a1 -> a1) | aD += aA.half × aB.half, signed 16 × 16. `x` = `l` or `h`; `{su}` `{us}` `{uu}` pick the sign mode | [device] 11, 21 |
-| `M0.mpy aAx,aBx,aD` | `89D8 pay` (same payload as `M0.mac`) | aD := aA.half × aB.half, signed 16 × 16 -> 32 | [device] 21 |
+| `M0.mac` / `M1.mac` | `89CC pay` / `8BCC pay` | aD += aA.half × aB.half, low 32 bits. Both units support `{su}` and `{uu}` in the SDK. Plain signed `M0.mac` uses mode 0. | [device] 11, 21 and N3 samples below |
+| `M0.mpy` / `M1.mpy` | `89D8 pay` / `8BD8 pay` | aD := aA.half × aB.half, low 32 bits. Both units accept signed, `{su}`, `{us}` and `{uu}`. | [device] 21 and N3 samples below |
 | `M0.mpy{2b} aAl,aBl,aD` | `89E4 pay` | **two byte lanes**, not a 16-bit multiply: (byte 1 × byte 1) << 16 \| (byte 0 × byte 0) | [device] 21 |
 | `M0.abs{dw} aA,aD` / `M0.neg aA,aD` | `89EA pay` / 2 cells | absolute value / negate | [device] abs |
 | `S.shift{dw,ar} aA,#imm,aD` | `8DCE pay`, imm -64..63 | 32-bit shift: **positive = left, negative = arithmetic right** | [device] 20 |
 | `S.shift{dw,ar} aN,#imm,aN` | 1 cell `1Axy` (x = imm -8..7, y = N) | the same, in place | [device] 20 |
 | `S.shift{dw,lg} aA,#imm,aD` | 2 cells | logical: right shifts fill with zeros | [device] |
 | `S.and aS,aD` / `S.or aS,aD` / `S.xor aS,aD` | 1 cell (`17DS`, `1EDS` for xor) | aD := aD op aS, 32-bit. Note the destination is the second register | [device] 21 |
+
+**Halfword products.** For operands `aAx,aBy,aD`, each suffix selects the low (`l`) or high (`h`) half.
+Payload bits 3–0, 7–4 and 11–8 hold A, B and D. Bits 14 and 15 select the low halves of A and B when set.
+Bits 13 and 12 independently select unsigned A and unsigned B. For example, `89D8 1465` is
+`M0.mpy{su} a5h,a6h,a4`. With a5 = `05FC4BAE` and a6 = `B202A8E4`, N3 returned `042943F8`.
+Treating both halves as signed gives `FE2D43F8`.
+
+The [N3 observations](https://github.com/MangoLambda/xc-dsp-toolbox/blob/168fdb5bdfa47b044ca59e036aa7164e3c58f459/findings/n3/product-samples.csv)
+cover 285 trials of 120 standalone or isolated encodings. The sign choice is unique for 119.
+`89D8 E200` uses the same half twice, so exchanging the sign roles gives the same product.
+The SDK generalizes register fields within the observed modes. These trials address the destination's
+low word only. They leave flags, upper accumulator bits, latency and parallel issue open.
 
 ### Compares, predicates, loops, branches
 

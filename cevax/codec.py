@@ -170,6 +170,19 @@ class Form:
         return out
 
 _FORMS = [Form(*f) for f in FORMS]
+
+# The 16 x 16 products share M0.mac's register and half selectors. Only add
+# unit/operation/sign combinations covered by the N3 product measurements.
+_MAC = next(f for f in _FORMS if f.name == "mac")
+PRODUCT_MODES = {"M0.mac": "ss"}
+for _op, _head, _modes in (("M0.mpy", 0x89D8, (0, 1, 2, 3)), ("M1.mpy", 0x8BD8, (0, 1, 2, 3)),
+                           ("M0.mac", 0x89CC, (1, 3)), ("M1.mac", 0x8BCC, (1, 3))):
+    for _mode in _modes:
+        _name = _op + ("", "{su}", "{us}", "{uu}")[_mode]
+        PRODUCT_MODES[_name] = ("ss", "su", "us", "uu")[_mode]
+        _variant = dict(_MAC.variants[0], fixed=(_head, _mode << 12))
+        _FORMS.append(Form(_name, _MAC.pat.replace("M0.mac", _name), [_variant]))
+
 _FIXED = {norm(t): list(c) for t, c in FIXED.items()}
 _FIXED_REV = {tuple(c): t for t, c in FIXED.items()}
 
@@ -282,10 +295,6 @@ def encode(text, pc=0, labels=None, in_packet=False):
                 if r: base = r; break
         if len(base) != 2 or base[0] & 0xF8FF != 0x8038: raise EncodeError("no predicated form: %s" % t)
         return [(base[0] & ~0x0700) | (ST_PRED[m.group(2).lower()] << 8), base[1]]
-    m = re.match(r"M0\.mpy(\{(?:su|us|uu)\})? (\S+)$", t, re.I)    # plain 16 x 16 multiply: M0.mac's operands, opcode 89D8
-    if m and not t.lower().startswith("m0.mpy{2b}"):
-        mac = encode("M0.mac%s %s" % (m.group(1) or "", m.group(2)), pc, labels)
-        if len(mac) == 2 and mac[0] == 0x89CC: return [0x89D8, mac[1]]
     m = re.match(r"VB\.vshift\{8op,(ar|lg)\} (v[io]\d+)\[0\],vc([0-3]),(v[io]\d+)\[0\]$", t, re.I)
     if m and vreg(m.group(2)) is not None and vreg(m.group(4)) is not None:
         return [0xBFD9, 0x8000 | int(m.group(3)) << 13 | vreg(m.group(4)) << 9 | vreg(m.group(2)) << 5 | 0x1C
@@ -363,9 +372,6 @@ def decode(cells, i=0, pc=0):
             return "VB.vshift{8op,%s} %s[0],vc%d,%s[0]" % ("lg" if c1 & 1 else "ar", vname((c1 >> 5) & 0xF), (c1 >> 13) & 3,
                                                        vname((c1 >> 9) & 0xF)), 2
         if c0 == 0xBFF5 and (c1 >> 8) in VLBF_NAME: return "VB.vlbf #0x%X,%s" % (c1 & 0xFF, VLBF_NAME[c1 >> 8]), 2
-        if c0 == 0x89D8:
-            txt, n = decode([0x89CC, c1], 0, pc)
-            if n == 2 and txt.startswith("M0.mac"): return "M0.mpy" + txt[6:], 2
         if c0 == 0x9E80 and c1 & 0x3FF == 0x9F: return "SQ.mov a%d,lci0" % (c1 >> 10), 2
         if c0 & 0xFFF8 == 0x9C40:
             disp = (((c0 & 7) << 9) | (c1 >> 7)) * 2
