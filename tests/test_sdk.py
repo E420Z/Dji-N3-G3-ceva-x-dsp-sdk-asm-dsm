@@ -83,6 +83,41 @@ for a in range(16):
             t = "VB.%s{8op} %s[0],%s[0],%s[0]" % (op, codec.vname(a), codec.vname(b), codec.vname(15 - a))
             check(codec.decode(codec.encode(t))[0] == t, t)
 
+# N3 hardware samples, one per observed unit/op/sign combination (source in docs/ISA.md).
+# Text, opcode, payload, first input, second input, accumulator seed (ignored by mpy), result.
+for text, head, pay, first, second, seed, result in (
+    ("M0.mac{su} a0l,a14l,a6", 0x89CC, 0xD6E0, 0x27C02050, 0xF54098C6, 0x121C5137, 0x2564CF17),
+    ("M0.mac{uu} a12l,a10l,a1", 0x89CC, 0xF1AC, 0x8003FF91, 0xF0118107, 0x7FFFEFAB, 0x00CEFDA2),
+    ("M0.mpy a3h,a6h,a2", 0x89D8, 0x0263, 0x8003FF91, 0xF0118107, 0, 0x07F75033),
+    ("M0.mpy{su} a5h,a6h,a4", 0x89D8, 0x1465, 0x05FC4BAE, 0xB202A8E4, 0, 0x042943F8),
+    ("M0.mpy{us} a12l,a5h,a7", 0x89D8, 0x675C, 0x8003FF91, 0xF0118107, 0, 0xF017E8A1),
+    ("M0.mpy{uu} a12h,a10l,a5", 0x89D8, 0xB5AC, 0x8003FF91, 0xF0118107, 0, 0x40850315),
+    ("M1.mac{su} a0l,a3l,a5", 0x8BCC, 0xD530, 0x2423744A, 0xA1F3EA55, 0x955EA8AF, 0xFFD0E941),
+    ("M1.mac{uu} a8l,a8l,a1", 0x8BCC, 0xF188, 0x9EEBE8E3, 0x9EEBE8E3, 0xF2EBE4C5, 0xC6C81E0E),
+    ("M1.mpy a15l,a5h,a4", 0x8BD8, 0x445F, 0x8003FF91, 0xF0118107, 0, 0x0006E8A1),
+    ("M1.mpy{su} a9h,a13l,a1", 0x8BD8, 0x91D9, 0x353B490C, 0x8474ABBE, 0, 0x23B5EACA),
+    ("M1.mpy{us} a13l,a15h,a14", 0x8BD8, 0x6EFD, 0x31286315, 0x891AB5E1, 0, 0xD1FB4D22),
+    ("M1.mpy{uu} a2h,a0l,a2", 0x8BD8, 0xB202, 0x8003FF91, 0xF0118107, 0, 0x40850315),
+):
+    check(codec.encode(text) == [head, pay], "encode " + text)
+    check(codec.decode([head, pay]) == (text, 2), "decode " + text)
+    left, right, dest = text.split()[1].split(",")
+    x = X({})
+    x.r.update({dest: seed, left[:-1]: first, right[:-1]: second})
+    got = x.run([text]).r[dest]
+    check(got == result, "%s: got %08X, expected %08X" % (text, got, result))
+
+# Keep MAC combinations without observations out of the encoder and decoder.
+for text, cells in (("M0.mac{us} a0h,a1h,a2", [0x89CC, 0x2210]),
+                    ("M1.mac a0h,a1h,a2", [0x8BCC, 0x0210]),
+                    ("M1.mac{us} a0h,a1h,a2", [0x8BCC, 0x2210])):
+    try:
+        codec.encode(text)
+        check(False, "unexpected encoding for " + text)
+    except codec.EncodeError:
+        pass
+    check(codec.decode(cells)[1] == 1, "unexpected decoding for " + text)
+
 # 3. simulator on the scalar examples it covers (inputs and expected words from the comment lines)
 def words(s): return [None if w.strip() in ("-", "?") else int(w, 0) & 0xFFFFFFFF for w in s.split(",")]
 nsim = 0

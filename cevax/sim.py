@@ -1,4 +1,6 @@
-"""sim.py - a timing-checked interpreter for single-issue scalar code (one instruction per packet).
+"""sim.py - a single-issue interpreter for scalar code and selected vector operations.
+
+The N3 extensions in docs/N3.md reuse existing latency classes as estimates.
 
 It runs assembler source text (the same syntax cevasm.py takes) with 32-bit semantics, follows labels, hardware loops
 (SQ.bkrep) and absolute branches written with labels (SQ.br{nt} LABEL,?prs0 / SQ.br{t} LABEL), and checks every register
@@ -19,7 +21,7 @@ Memory is a dict of 32-bit words by byte address; unset words read as 0x5A5A5A5A
   python -c "from cevax.sim import X; x = X({}).run(open('prog.s').read().splitlines(), layout='line'); print(x.r)"
 """
 import re
-from .codec import encode
+from .codec import N3_OPS, PRODUCT_MODES, encode
 M32 = 0xFFFFFFFF
 def s32(v): v &= M32; return v - (1 << 32) if v & 0x80000000 else v
 LAT = {"alu": 5, "movi": 4, "ld": 5, "scimm": 3, "scacc": 5, "adds": 3, "pred": 2, "postinc": 1, "vld": 3, "vinc": 2}
@@ -62,8 +64,14 @@ class X:
             m = re.match(r"SQ\.br\{(nt|t)\}\s+([A-Za-z_]\w*)(?:\s*,\s*\?(\w+))?$", s)
             n = 4 if m else 2 if s.startswith("SQ.bkrep") else None
             if n is None:
-                try: n = len(encode(s, 0x10000, {}))
-                except Exception: n = 2
+                op = s.split()[0]
+                # The simulator accepts spaces around commas in product operands.
+                source = re.sub(r"\s*,\s*", ",", s) if op in PRODUCT_MODES else s
+                try: n = len(encode(source, 0x10000, {}))
+                except Exception as exc:
+                    if op in N3_OPS or op in PRODUCT_MODES:
+                        raise XErr("cannot encode %s" % s) from exc
+                    n = 2
             if layout == "line": gap = 8 - n
             else:
                 gap = 8 - pos if pos + n > 8 else 0
@@ -126,25 +134,28 @@ class X:
     def do(self, op, a, pred):
         g, v = self._get, self.val
         if op == "nop": return
-        if op in ("S.mov", "S.mov{u}"):
+        if op in ("S.mov", "S.mov{u}", "S.mov{11}", "S.mov{11,u}", "S.mov{21}", "S.mov{21,u}"):
             self._set(a[1], v(a[0]), "movi")
-        elif op == "SC.mov":
+        elif op in ("SC.mov", "SC.mov{22}"):
             if a[0].startswith("#"): self._set(a[1], v(a[0]), "scimm")
             else: self._set(a[1], g(a[0]), "scacc")
         elif op == "SQ.mov":                                     # the sequencer reads early: LAT + 3
             if self.check and self.ready.get(a[0], 0) + 3 > self.t:
                 raise XErr("SQ.mov reads %s at packet %d, needs %d (line %d)" % (a[0], self.t, self.ready[a[0]] + 3, self.i))
             self.lci = g(a[0])
-        elif op in ("M0.add", "M1.add"): self._set(a[2], g(a[0]) + v(a[1]), "alu")
-        elif op in ("M0.sub", "M1.sub"): self._set(a[2], g(a[0]) - v(a[1]), "alu")
+        elif op in ("M0.add", "M1.add", "M0.add{b15}", "M1.add{b15}", "M0.add{18}", "M0.add{32}", "M1.add{32}"):
+            self._set(a[2], g(a[0]) + v(a[1]), "alu")
+        elif op in ("M0.sub", "M1.sub", "M0.sub{b15}", "M1.sub{b15}"):
+            self._set(a[2], g(a[0]) - v(a[1]), "alu")
         elif op in ("M0.abs", "M0.abs{dw}"): self._set(a[1], abs(s32(g(a[0]))), "alu")
         elif op == "M0.neg": self._set(a[1], -s32(g(a[0])), "alu")
-        elif op in ("M0.mac", "M0.mpy", "M0.mpy{su}"):           # 16 x 16 signed: halves aNl / aNh
-            def h(t):
+        elif op in PRODUCT_MODES:
+            def h(t, sign):
                 x = g(t[:-1]); x = (x >> 16) & 0xFFFF if t[-1] == "h" else x & 0xFFFF
-                return x - 0x10000 if x & 0x8000 else x
-            acc = g(a[2]) if op == "M0.mac" else 0
-            self._set(a[2], acc + h(a[0]) * h(a[1]), "alu")
+                return x - 0x10000 if sign == "s" and x & 0x8000 else x
+            first, second = PRODUCT_MODES[op]
+            acc = g(a[2]) if ".mac" in op else 0
+            self._set(a[2], acc + h(a[0], first) * h(a[1], second), "alu")
         elif op.startswith("S.shift{dw,"):
             n = s32(v(a[1])); x = g(a[0])
             if n >= 0: r = x << n
@@ -157,14 +168,36 @@ class X:
         elif op.startswith("SC.cmpzs"):
             z = s32(g(a[0])) == 0
             self.p[a[1]] = z if "{eq}" in op else not z; self.ready[a[1]] = self.t + LAT["pred"]
-        elif op == "SC.adds":
+        elif op in ("SC.index{1}", "SC.index{2}", "SC.index{4}", "SC.diff"):
+            x, y = g(a[0]), g(a[1])
+            scale = {"SC.index{1}": 1, "SC.index{2}": 2, "SC.index{4}": 4}
+            self._set(a[2], x - y if op == "SC.diff" else x * scale[op] + y, "adds")
+        elif op in ("SC.adds", "SC.adds{8}", "SC.adds{18}", "SC.adds{32}", "SC.subs{8}", "SC.subs{18}"):
             if self.check and self.kind.get(a[0]) == "postinc" and self.ready.get(a[0], 0) + 1 > self.t:
                 raise XErr("SC.adds reads %s at packet %d after post-increment, needs %d (line %d: %s)" % (
                     a[0], self.t, self.ready[a[0]] + 1, self.i, self.cur))
-            self._set(a[2], g(a[0]) + v(a[1]), "adds")
+            delta = v(a[1])
+            self._set(a[2], g(a[0]) + (-delta if op.startswith("SC.subs") else delta), "adds")
         elif op in ("LS0.ld{dw}", "LS0.ld{dw,u}"):
             rn, inc = self._ptr(a[0]); p = g(rn); self._set(a[1], self.load(p), "ld")
             if inc: self._set(rn, p + 4, "postinc")
+        elif op in ("VA.vsqax{8op}", "VA.vsqacx{8op}"):
+            src, dst = (arg.split("[")[0] for arg in a)
+            g(src)
+            accumulate = op == "VA.vsqacx{8op}"
+            if accumulate: g(dst)
+            if src not in self.vreg or (accumulate and dst not in self.vreg):
+                raise XErr("uninitialized IQ vector in %s" % self.cur)
+            old = self.vreg[dst] if accumulate else [0] * 16
+            if len(self.vreg[src]) != 16 or len(old) != 16:
+                raise XErr("expected 16 IQ lanes in %s" % self.cur)
+            result = []
+            for j, word in enumerate(self.vreg[src]):
+                real = ((word & 0xFFFF) ^ 0x8000) - 0x8000
+                imag = (((word >> 16) & 0xFFFF) ^ 0x8000) - 0x8000
+                result.append((old[j] + real * real + imag * imag) & M32)
+            self.vreg[dst] = result
+            self._set(dst, 0, "alu")
         elif op == "LS0.vlddw{8dw}":                              # 16 words
             m = re.match(r"\((r\d)\)(\+s0)?$", a[0]); p = g(m.group(1))
             self._set(a[1].split("[")[0], 0, "vld")

@@ -45,11 +45,15 @@ python cevadis.py --hex "CELL CELL ..."              # cells in memory order
 
 ## What the encoder covers
 
+The assembler accepts operand combinations according to the field layouts.
+For exact encodings tested on **DJI Goggles N3 firmware 01.00.0900**, see
+[N3 hardware evidence](N3.md). Assembly success alone does not establish hardware behavior.
+
 Formulas, for every operand value:
 
 * `SC.mov #imm32,REG` / `SC.mov{12} #imm12,REG` (r, g, s, mod, modu, sp); `SC.mov aN,sp`; `S.mov[{u}] #imm32,aN`; `S.mov #imm16,modg`; `S.cmp{eq} aN,#0x0,prP`
 * `SQ.mov aN,lci0`, `SQ.bkrep lci0,LABEL`, `SQ.br{t|nt[,dsN]} ADDR[,?PRED]`, `SQ.call{t[,dsN]} ADDR`, `SQ.brr` / `SQ.callr` (2-cell short and 4-cell signed `{..,ext}` PC-relative), optional leading `|| ` for VLIW parallel bit `0x4000` on extended forms
-* predicated stores `LS0.st{dw} aY,(rN)[+],?PRED`; `M0.mpy[{su|us|uu}]`
+* predicated stores `LS0.st{dw} aY,(rN)[+],?PRED`
 * `VB.vadd16/vsub16/vadd32/vsub32/vxor/vand{8op}` and `VB.vshift{8op,ar|lg}` on any vi / vo registers;
   `VB.vlbf #imm,vps0|vmsn0|vsatmod|vrndx|vrndv`
 
@@ -59,7 +63,10 @@ Instruction forms, with operand fields (`cevax/forms.py`; `{x}` = any register o
 LS0.ld{dw} (r),a   (r)+,a          LS0.ld{dw,u} (r),a   (r)+,a
 LS0.st{dw} a|r|g,(r)   a|r|g,(r)+
 M0.add / M0.sub  a,a,a   a,#imm,a  M1.add / M1.sub  a,a,a
-M0.mac  aNl|h,aNl|h,a              M0.mpy{2b}  aNl|h,aNl|h,a
+M0.mpy / M1.mpy  aNl|h,aNl|h,a     optional {su}, {us}, {uu}
+M0.mac  aNl|h,aNl|h,a              optional {su}, {uu}
+M1.mac  aNl|h,aNl|h,a              requires {su} or {uu}
+M0.mpy{2b}  aNl|h,aNl|h,a
 M0.abs{dw} a,a    M0.neg a,a       S.and / S.or / S.xor  a,a
 S.shift{dw,ar|lg} a,#imm,a         SC.adds r,#imm,r
 SC.cmpzs{eq|neq} r,PRED            SC.mov a,r|g   r|g,r|g   S.mov a,a
@@ -110,4 +117,5 @@ print([hex(mem[0x40 + 4 * i]) for i in range(8)], x.packets)
 ```
 
 It covers the common scalar instructions (moves, add / sub, mac / mpy, shifts, logic, compares, loads and stores) and
-the 64-byte vector load / store. Other instructions raise `XErr("not simulated: ...")`.
+the 64-byte vector load / store. See [N3 extensions](N3.md) for explicit widths, scaled address
+calculations, IQ power and the limits of the timing model. Other instructions raise `XErr("not simulated: ...")`.
