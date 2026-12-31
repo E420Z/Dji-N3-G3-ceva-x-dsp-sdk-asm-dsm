@@ -15,6 +15,7 @@ Sources of encodings, tried in this order:
 import re
 from .forms import FORMS
 from .fixed import FIXED
+from .n3 import scalar_forms
 
 NOP, HALT = 0x3CA0, 0x3007
 M32 = 0xFFFFFFFF
@@ -63,8 +64,11 @@ KIND_RE = {"": r"a(\d+)", "ah": r"a(\d+)([lh])", "r": r"r(\d)", "g": r"g(\d)", "
            "vi": r"vi(\d+)\[0\]", "vo": r"vo(\d+)\[0\]", "vc": r"vc(\d+)", "p": r"(prs\d|prg\d|pr\d)"}
 KIND_FMT = {"": "a%d", "r": "r%d", "g": "g%d", "vi": "vi%d[0]", "vo": "vo%d[0]", "vc": "vc%d"}
 
+KIND_RE["sc"] = r"([a-z]+\d*)"
+
 class Form:
-    def __init__(self, name, pat, variants):
+    def __init__(self, name, pat, variants, strict_word=False):
+        self.strict_word = strict_word
         self.name, self.pat, self.variants = name, pat, variants
         self.ops = []; rx = ""; self.parts = []
         for tok in re.split(r"(\{[A-Z]\w*(?::\w+)?\})", pat):
@@ -90,7 +94,15 @@ class Form:
         for nm, kind in self.ops:
             if kind == "ah":
                 vals[nm] = int(m.group(g)); vals[nm + "_h"] = 1 if m.group(g + 1).lower() == "h" else 0; g += 2
-            elif kind == "i": vals[nm] = int(m.group(g), 0) & M32; g += 1
+            elif kind == "i":
+                value = int(m.group(g), 0); g += 1
+                if self.strict_word and not -(1 << 31) <= value <= M32:
+                    return None
+                vals[nm] = value & M32
+            elif kind == "sc":
+                reg = VU_REGS.get(m.group(g).lower()); g += 1
+                if reg is None: return None
+                vals[nm] = reg
             elif kind == "p": vals[nm] = m.group(g).lower(); g += 1
             elif kind == "vi" and self.vb:
                 v = vreg(m.group(g)); g += 1
@@ -108,6 +120,7 @@ class Form:
             if isinstance(x, str):
                 if k not in v["cats"] or x not in v["cats"][k][1]: return False
                 continue
+            if x > M32: return False
             fl = v["fields"].get(k)
             if fl is None:
                 if x: return False
@@ -163,6 +176,9 @@ class Form:
             if isinstance(p, str): out += p; continue
             nm, kind = p
             if kind == "i": out += "#0x%X" % vals.get(nm, 0)
+            elif kind == "sc":
+                if vals[nm] not in VU_NAMES: return None
+                out += VU_NAMES[vals[nm]]
             elif kind == "p": out += vals[nm]
             elif kind == "ah": out += "a%d%s" % (vals.get(nm, 0), "h" if vals.get(nm + "_h", 0) else "l")
             elif kind == "vi" and self.vb: out += vname(vals.get(nm, 0)) + "[0]"
@@ -170,6 +186,8 @@ class Form:
         return out
 
 _FORMS = [Form(*f) for f in FORMS]
+_N3 = [Form(*f, strict_word=True) for f in scalar_forms()]
+N3_OPS = {f.name for f in _N3} | {"VA.vsqax{8op}", "VA.vsqacx{8op}"}
 
 # The 16 x 16 products share M0.mac's register and half selectors. Only add
 # unit/operation/sign combinations covered by the N3 product measurements.
@@ -183,6 +201,7 @@ for _op, _head, _modes in (("M0.mpy", 0x89D8, (0, 1, 2, 3)), ("M1.mpy", 0x8BD8, 
         _variant = dict(_MAC.variants[0], fixed=(_head, _mode << 12))
         _FORMS.append(Form(_name, _MAC.pat.replace("M0.mac", _name), [_variant]))
 
+_DECODE_FORMS = _FORMS + _N3
 _FIXED = {norm(t): list(c) for t, c in FIXED.items()}
 _FIXED_REV = {tuple(c): t for t, c in FIXED.items()}
 
@@ -312,6 +331,11 @@ def encode(text, pc=0, labels=None, in_packet=False):
     for f in _FORMS:
         r = f.encode(t, in_packet)
         if r: return r
+    if not parallel:
+        compact = re.sub(r"\s*,\s*", ",", t)
+        for f in _N3:
+            r = f.encode(compact)
+            if r: return r
     raise EncodeError("no encoding for: %s" % t)
 
 # ---- decoding
@@ -351,7 +375,8 @@ def decode(cells, i=0, pc=0):
             return "%sSQ.%s{%s} 0x%X%s" % (par, mnem, fl, tgt, p), 4
     if rest >= 2:
         c1 = cells[i + 1]
-        if c0 & ~0x4000 in (0xB3B4, 0xB3B5):
+        if c0 & ~0x4000 in (0xB3B4, 0xB3B5) and not (
+                c0 & 0x4000 and rest >= 3 and cells[i + 2] & 0xFC00 == 0x3800):
             par = "|| " if c0 & 0x4000 else ""
             val = ((1 if (c0 & ~0x4000) == 0xB3B5 else 0) << 11) | (c1 >> 5)
             reg = VU_NAMES.get(c1 & 0x1F, "?%d" % (c1 & 0x1F))
@@ -389,7 +414,7 @@ def decode(cells, i=0, pc=0):
     for n in (3, 2, 1):                                        # exact known encodings
         if rest >= n and tuple(cells[i:i + n]) in _FIXED_REV: return _FIXED_REV[tuple(cells[i:i + n])], n
     best = None
-    for f in _FORMS:
+    for f in _DECODE_FORMS:
         for v in f.variants:
             n = v["n"]
             if n > rest: continue
@@ -397,5 +422,8 @@ def decode(cells, i=0, pc=0):
                 if best is None or (n, v["nfixed"]) > (best[2]["n"], best[2]["nfixed"]): best = (f, n, v)
     if best:
         txt = best[0].decode(best[2], cells[i:i + best[1]])
+        # An unsuffixed SC.adds with a 3-bit displacement packs into one cell.
+        if txt and best[0].name == "adds" and best[1] == 2 and cells[i + 1] >> 10 < 8:
+            txt = txt.replace("SC.adds ", "SC.adds{8} ")
         if txt is not None: return txt, best[1]
     return ".cells %04X" % c0, 1

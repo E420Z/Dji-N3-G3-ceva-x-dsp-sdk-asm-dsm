@@ -3,6 +3,15 @@ vector-setup instructions whose general bit layout is not part of forms.py. Ever
 device in working programs."""
 
 FIXED = {
+    # N3 IQ power and accumulation (docs/N3.md). No general destination rule.
+    'VA.vsqax{8op} vi0[0],vi11[0]': (0xAF78, 0x007B),
+    'VA.vsqax{8op} vi1[0],vi11[0]': (0xAF78, 0x087B),
+    'VA.vsqax{8op} vi2[0],vi10[0]': (0xAF78, 0x107A),
+    'VA.vsqax{8op} vi3[0],vi11[0]': (0xAF78, 0x187B),
+    'VA.vsqax{8op} vi9[0],vi11[0]': (0xAF78, 0x487B),
+    'VA.vsqax{8op} vi10[0],vi9[0]': (0xAF78, 0x5079),
+    'VA.vsqacx{8op} vi9[0],vo0[0]': (0xAFA1, 0xC900),
+    'VA.vsqacx{8op} vi10[0],vo1[0]': (0xAFA1, 0xCA01),
     'VB.vlbf #0x0F,vsatmod': (0xBFF5, 0xC20F),
     'VB.vlbf #0x0,vrndx': (0xBFF5, 0xCA00),
     'VB.vlbf #0x0,vrndv': (0xBFF5, 0x9E00),

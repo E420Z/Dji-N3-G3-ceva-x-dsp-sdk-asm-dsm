@@ -113,4 +113,5 @@ print([hex(mem[0x40 + 4 * i]) for i in range(8)], x.packets)
 ```
 
 It covers the common scalar instructions (moves, add / sub, mac / mpy, shifts, logic, compares, loads and stores) and
-the 64-byte vector load / store. Other instructions raise `XErr("not simulated: ...")`.
+the 64-byte vector load / store. See [N3 extensions](N3.md) for explicit widths, scaled address
+calculations, IQ power and the limits of the timing model. Other instructions raise `XErr("not simulated: ...")`.

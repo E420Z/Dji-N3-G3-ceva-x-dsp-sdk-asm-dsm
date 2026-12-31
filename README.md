@@ -61,6 +61,7 @@ for addr, cells, text in cevax.disassemble(image): print(hex(addr), text)
 | file | contents |
 |---|---|
 | [docs/ISA.md](docs/ISA.md) | execution model, registers, instruction reference with encodings |
+| [docs/N3.md](docs/N3.md) | N3 address arithmetic, immediate widths, IQ power and optional hardware sample replay |
 | [docs/PITFALLS.md](docs/PITFALLS.md) | store saturation, latencies, hardware-loop rules, packets: what goes wrong and why |
 | [docs/VECTOR.md](docs/VECTOR.md) | the two vector units: loads, stores, arithmetic, complex multiply, latencies |
 | [docs/CORE.md](docs/CORE.md) | memories, the DMA engines, interrupts, core registers |
