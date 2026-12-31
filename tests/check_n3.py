@@ -1,4 +1,5 @@
 """Offline comparison with the pinned, filtered N3 data. See docs/N3.md."""
+import argparse
 import csv
 import hashlib
 import json
@@ -8,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cevax import decode, encode
+from cevax.codec import N3_OPS, PRODUCT_MODES
 from cevax.sim import X
 
 DIGESTS = {
@@ -69,14 +71,26 @@ def replay(row):
         raise ValueError((row["encoding"], text, actual, expected))
 
 
-def main(root):
+def main(root, evidence_path=None):
     counts = Counter()
+    evidence = []
+    # Signed M0.mpy and M0.mac were supported before these extensions.
+    extensions = N3_OPS | (set(PRODUCT_MODES) - {"M0.mpy", "M0.mac"})
     for row in rows(root, "coverage-4314.csv"):
-        counts[row["scope"], classify(row)[0]] += 1
+        state, text = classify(row)
+        scope = row["scope"]
+        counts[scope, state] += 1
+        if (scope in ("standalone", "isolated member") and state == "exact"
+                and text.split()[0] in extensions):
+            evidence.append(("DJI Goggles N3", "01.00.0900", row["encoding"], scope, text))
+    if (Counter(r[3] for r in evidence) != {"standalone": 1184, "isolated member": 457}
+            or len({r[2] for r in evidence}) != 1641):
+        raise ValueError("Unexpected individual hardware evidence")
+    print("DJI Goggles N3, firmware 01.00.0900: 1641 individually observed extension encodings")
     for key in sorted(counts):
         print(*key, counts[key])
     exact = sum(n for (_, state), n in counts.items() if state == "exact")
-    print("Exact:", exact, "of", sum(counts.values()))
+    print("SDK round trips (includes packet-only rows):", exact, "of", sum(counts.values()))
     if any(counts[scope, "exact"] < minimum for scope, minimum in
            (("standalone", 2863), ("isolated member", 876), ("packet only", 152))):
         raise ValueError("N3 round-trip regression")
@@ -92,9 +106,16 @@ def main(root):
     if tuple(checked.values()) != (698, 285, 72):
         raise ValueError("Missing output records: %s" % checked)
     print("Matching output records:", dict(checked))
+    if evidence_path:
+        with evidence_path.open("x", newline="", encoding="utf-8") as output:
+            writer = csv.writer(output)
+            writer.writerow(("device", "firmware", "encoding", "hardware_scope", "sdk_decode"))
+            writer.writerows(evidence)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("usage: python tests/check_n3.py /path/to/findings/n3")
-    main(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path, help="path to the pinned findings/n3 directory")
+    parser.add_argument("--evidence", type=Path, help="write a new CSV of individual N3 observations")
+    args = parser.parse_args()
+    main(args.root, args.evidence)

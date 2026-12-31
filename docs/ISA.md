@@ -86,7 +86,7 @@ Bits 13 and 12 independently select unsigned A and unsigned B. For example, `89D
 `M0.mpy{su} a5h,a6h,a4`. With a5 = `05FC4BAE` and a6 = `B202A8E4`, N3 returned `042943F8`.
 Treating both halves as signed gives `FE2D43F8`.
 
-The [N3 observations](https://github.com/MangoLambda/xc-dsp-toolbox/blob/168fdb5bdfa47b044ca59e036aa7164e3c58f459/findings/n3/product-samples.csv)
+The [DJI Goggles N3 firmware 01.00.0900 observations](https://github.com/MangoLambda/xc-dsp-toolbox/blob/168fdb5bdfa47b044ca59e036aa7164e3c58f459/findings/n3/product-samples.csv)
 cover 285 trials of 120 standalone or isolated encodings. The sign choice is unique for 119.
 `89D8 E200` uses the same half twice, so exchanging the sign roles gives the same product.
 The SDK generalizes register fields within the observed modes. These trials address the destination's

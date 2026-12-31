@@ -45,6 +45,10 @@ python cevadis.py --hex "CELL CELL ..."              # cells in memory order
 
 ## What the encoder covers
 
+The assembler accepts operand combinations according to the field layouts.
+For exact encodings tested on **DJI Goggles N3 firmware 01.00.0900**, see
+[N3 hardware evidence](N3.md). Assembly success alone does not establish hardware behavior.
+
 Formulas, for every operand value:
 
 * `SC.mov #imm32,REG` / `SC.mov{12} #imm12,REG` (r, g, s, mod, modu, sp); `SC.mov aN,sp`; `S.mov[{u}] #imm32,aN`; `S.mov #imm16,modg`; `S.cmp{eq} aN,#0x0,prP`
